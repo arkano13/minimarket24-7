@@ -75,7 +75,7 @@ export function createPairingRouter({ getState }) {
       <h2>Escanea este código con WhatsApp</h2>
       <p>Configuración → Dispositivos vinculados → Vincular un dispositivo</p>
       <img src="${qr}" width="320" height="320" alt="QR de WhatsApp" />
-      <p style="color: #888; font-size: 13px;">El código vence cada 20-30 segundos — esta página se refresca sola cada 15 segundos para que siempre veas uno vigente. Escanéalo apenas la veas, no la dejes abierta esperando.</p>
+      <p style="color: #888; font-size: 13px;">Cada código dura hasta 2 minutos y esta página se actualiza sola. Si el código cambia mientras escaneas, escanea el nuevo.</p>
     `, 15));
   });
 

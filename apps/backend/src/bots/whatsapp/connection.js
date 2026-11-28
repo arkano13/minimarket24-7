@@ -82,7 +82,12 @@ export function createWhatsAppConnection({ loadAuth, makeSocket, toQr, socketOpt
           return;
         }
         if (code === 401 || code === 440) reconnect.stop();
-        else reconnect.retry();
+        else {
+          // 428 sin sesión = venció la ventana de vinculación (QR/código).
+          // Se pide otra enseguida para que la página siempre tenga un QR.
+          if (code === 428 && !registered) reconnect.resetBackoff();
+          reconnect.retry();
+        }
         return;
       }
       if (update.connection === 'open') {

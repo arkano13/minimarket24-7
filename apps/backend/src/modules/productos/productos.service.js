@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { bloquearProducto } from "../../lib/bloqueo-producto.js";
+import { recortarLotesAExistencia } from "../../lib/lotes.js";
 import { AppError } from "../../utils/AppError.js";
 import { registrarBitacora } from "../bitacora/bitacora.service.js";
 
@@ -735,6 +736,10 @@ export async function updateProduct(productIdInput, data, userId) {
 
         include: PRODUCT_INCLUDE,
       });
+
+      if (stockDifference.isNegative()) {
+        await recortarLotesAExistencia(transaction, productId);
+      }
 
       if (!stockDifference.isZero()) {
         await transaction.movimientoInventario.create({

@@ -31,6 +31,7 @@ function product(overrides = {}) {
 const transaction = {
   // Bloqueo de fila (SELECT ... FOR UPDATE): no hace nada en las pruebas.
   async $queryRaw() { return []; },
+  async $executeRaw() { return 0; },
   producto: {
     async findFirst() {
       return state.product;
@@ -197,4 +198,37 @@ test("rechaza filtros de producto inválidos al listar", async () => {
     () => listInventoryMovements("abc"),
     /producto no es válido/i,
   );
+});
+
+test("un conteo físico ajusta a lo contado contra la existencia del momento", async () => {
+  // El sistema tiene 10; se contaron 7: sale un ajuste negativo de 3.
+  const result = await createInventoryMovement({
+    productoId: 5,
+    tipoMovimiento: "CONTEO",
+    cantidad: 7,
+  }, 2);
+
+  assert.equal(Number(state.product.stockActual), 7);
+  assert.equal(state.movementData.tipo, "AJUSTE_NEGATIVO");
+  assert.equal(Number(state.movementData.cantidad), 3);
+  assert.match(state.movementData.motivo, /Conteo físico: contado 7, sistema tenía 10/);
+  assert.equal(result.saldoPosterior, 7);
+});
+
+test("un conteo mayor a la existencia suma la diferencia y acepta contar cero", async () => {
+  await createInventoryMovement({ productoId: 5, tipoMovimiento: "CONTEO", cantidad: 12 }, 2);
+  assert.equal(Number(state.product.stockActual), 12);
+  assert.equal(state.movementData.tipo, "AJUSTE_POSITIVO");
+  assert.equal(Number(state.movementData.cantidad), 2);
+
+  await createInventoryMovement({ productoId: 5, tipoMovimiento: "CONTEO", cantidad: 0 }, 2);
+  assert.equal(Number(state.product.stockActual), 0);
+});
+
+test("un conteo igual al sistema no registra nada", async () => {
+  await assert.rejects(
+    () => createInventoryMovement({ productoId: 5, tipoMovimiento: "CONTEO", cantidad: 10 }, 2),
+    /coincide con el sistema/,
+  );
+  assert.equal(state.movementCreates, 0);
 });

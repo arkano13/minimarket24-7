@@ -10,6 +10,7 @@ import {
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import { registrarBitacora } from "../bitacora/bitacora.service.js";
+import { recortarLotesAExistencia } from "../../lib/lotes.js";
 
 function normalized(value) {
   return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -95,6 +96,7 @@ export async function applyMobileAdjustments(input, userId) {
       const next = item.cantidad > 0 ? current.add(delta) : current.sub(delta);
       if (next.lessThan(0)) throw new AppError(`El ajuste dejaría ${product.nombre} con inventario negativo.`, 400);
       await tx.producto.update({ where: { id: product.id }, data: { stockActual: next } });
+      await recortarLotesAExistencia(tx, product.id);
       await tx.movimientoInventario.create({ data: { productoId: product.id, usuarioId: userId,
         tipo: item.cantidad > 0 ? "AJUSTE_POSITIVO" : "AJUSTE_NEGATIVO", cantidad: delta,
         saldoPosterior: next, costoUnitario: product.costoPromedio, motivo: "Ajuste confirmado desde inventario móvil." } });

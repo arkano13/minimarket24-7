@@ -64,6 +64,9 @@ const producto = {
 };
 
 const transaction = {
+  async $executeRaw() {
+    return 0;
+  },
   async $queryRaw() {
     return [{
       stockActual: state.product.stockActual,

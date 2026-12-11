@@ -102,6 +102,34 @@ export function InventarioPage({ token }) {
     setMovementsPage(result.page);
   }
 
+  // Las cajas siguen vendiendo mientras se cuenta: la existencia en
+  // pantalla se refresca cada 20 segundos y al volver a la ventana, para no
+  // calcular ajustes con un número viejo.
+  const productSearchRef = useRef("");
+  productSearchRef.current = productSearch;
+
+  useEffect(() => {
+    let active = true;
+
+    async function refreshStock() {
+      try {
+        const result = await listProducts(token, productSearchRef.current, 1, 100);
+        if (active) setProducts(result.productos);
+      } catch {
+        // Sin conexión momentánea: se intenta en el siguiente ciclo.
+      }
+    }
+
+    const timer = setInterval(refreshStock, 20_000);
+    window.addEventListener("focus", refreshStock);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshStock);
+    };
+  }, [token]);
+
   useEffect(() => {
     async function loadInitialData() {
       try {
@@ -170,10 +198,11 @@ export function InventarioPage({ token }) {
     setSaving(true);
 
     try {
-      await createInventoryMovement(token, {
+      const response = await createInventoryMovement(token, {
         ...form,
         claveOperacion: operationKeyRef.current,
       });
+      const movement = response?.movimiento;
 
       const [productResult] = await Promise.all([
         listProducts(token, productSearch, 1, 100),
@@ -181,13 +210,16 @@ export function InventarioPage({ token }) {
       ]);
 
       setProducts(productResult.productos);
-      setForm(EMPTY_FORM);
+      // Al contar se hacen muchos productos seguidos: se queda en Conteo.
+      setForm(form.tipoMovimiento === "CONTEO" ? { ...EMPTY_FORM, tipoMovimiento: "CONTEO" } : EMPTY_FORM);
       operationKeyRef.current = newOperationKey();
 
       setSuccess(
-        form.tipoMovimiento === "ENTRADA"
-          ? "Entrada registrada correctamente."
-          : "Salida registrada correctamente.",
+        form.tipoMovimiento === "CONTEO"
+          ? `Conteo guardado. ${movement?.motivo ?? ""} Existencia nueva: ${formatNumber(movement?.saldoPosterior ?? Number(form.cantidad))}.`
+          : form.tipoMovimiento === "ENTRADA"
+            ? "Entrada registrada correctamente."
+            : "Salida registrada correctamente.",
       );
     } catch (requestError) {
       setError(requestError.message);
@@ -204,7 +236,7 @@ export function InventarioPage({ token }) {
 
           <h1>Inventario</h1>
 
-          <p>Registra entradas y salidas sin modificar las ventas.</p>
+          <p>Registra entradas, salidas y conteos físicos sin modificar las ventas.</p>
         </div>
       </header>
 
@@ -271,6 +303,24 @@ export function InventarioPage({ token }) {
                   <small>Producto perdido, dañado o retirado.</small>
                 </span>
               </label>
+
+              <label className="movement-option movement-option--count">
+                <input
+                  checked={form.tipoMovimiento === "CONTEO"}
+                  name="tipoMovimiento"
+                  onChange={() => selectMovementType("CONTEO")}
+                  type="radio"
+                />
+
+                <span>
+                  <strong>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></svg>
+                    Conteo físico
+                  </strong>
+
+                  <small>Escribo cuánto hay contado y el sistema ajusta.</small>
+                </span>
+              </label>
             </div>
           </fieldset>
 
@@ -307,7 +357,7 @@ export function InventarioPage({ token }) {
 
           {selectedProduct ? (
             <div className="stock-summary">
-              <span>Existencia actual</span>
+              <span>Existencia actual (se actualiza sola)</span>
 
               <strong>
                 {formatNumber(selectedProduct.stock)} {unitLabel}
@@ -317,10 +367,14 @@ export function InventarioPage({ token }) {
 
           <div className="form-row">
             <label className="field">
-              <span>Cantidad en {unitLabel} *</span>
+              <span>
+                {form.tipoMovimiento === "CONTEO"
+                  ? `Cantidad contada en ${unitLabel} *`
+                  : `Cantidad en ${unitLabel} *`}
+              </span>
 
               <input
-                min="0.001"
+                min={form.tipoMovimiento === "CONTEO" ? "0" : "0.001"}
                 name="cantidad"
                 onChange={(event) =>
                   setForm((current) => ({ ...current, cantidad: event.target.value }))
@@ -350,6 +404,22 @@ export function InventarioPage({ token }) {
                 />
 
                 <small>Déjalo vacío si el costo no cambió.</small>
+              </label>
+            ) : form.tipoMovimiento === "CONTEO" ? (
+              <label className="field">
+                <span>Nota opcional</span>
+
+                <input
+                  maxLength="200"
+                  name="motivo"
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, motivo: event.target.value }))
+                  }
+                  placeholder="Ejemplo: Conteo del refrigerador"
+                  value={form.motivo}
+                />
+
+                <small>El sistema calcula la diferencia al guardar, con la existencia de ese momento.</small>
               </label>
             ) : (
               <label className="field">
@@ -387,7 +457,7 @@ export function InventarioPage({ token }) {
 
           <div className="form-actions">
             <button
-              className={form.tipoMovimiento === "ENTRADA" ? "primary-button" : "danger-button"}
+              className={form.tipoMovimiento === "SALIDA" ? "danger-button" : "primary-button"}
               disabled={saving || products.length === 0}
               type="submit"
             >
@@ -395,7 +465,9 @@ export function InventarioPage({ token }) {
                 ? "Guardando..."
                 : form.tipoMovimiento === "ENTRADA"
                   ? "Guardar entrada"
-                  : "Guardar salida"}
+                  : form.tipoMovimiento === "CONTEO"
+                    ? "Guardar conteo"
+                    : "Guardar salida"}
             </button>
           </div>
         </form>

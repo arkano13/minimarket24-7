@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { bloquearProducto } from "../../lib/bloqueo-producto.js";
+import { recortarLotesAExistencia } from "../../lib/lotes.js";
 import {
   buscarResultadoOperacion,
   claveOperacion,
@@ -876,6 +877,10 @@ export async function cancelPurchase(purchaseIdInput, userId) {
               costoPromedio: true,
             },
           });
+
+        // Si de esta compra ya se había vendido algo, sus lotes se
+        // borraron igual: se alinean los demás con la nueva existencia.
+        await recortarLotesAExistencia(transaction, productId);
 
         await transaction.movimientoInventario.create({
           data: {

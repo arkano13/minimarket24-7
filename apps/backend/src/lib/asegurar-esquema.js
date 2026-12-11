@@ -2,6 +2,7 @@
 // esquema pequeños y seguros de repetir se aplican aquí al arrancar, antes
 // de atender solicitudes; la migración equivalente queda en prisma/migrations.
 import { prisma } from "./prisma.js";
+import { recortarLotesAExistencia } from "./lotes.js";
 
 const CAMBIOS = [
   'ALTER TABLE "presentaciones_producto" ADD COLUMN IF NOT EXISTS "costo" DECIMAL(14,2)',
@@ -18,5 +19,15 @@ const CAMBIOS = [
 export async function asegurarEsquema({ db = prisma } = {}) {
   for (const sql of CAMBIOS) {
     await db.$executeRawUnsafe(sql);
+  }
+
+  // Corrige lotes que quedaron con más unidades que la existencia por
+  // ajustes hechos antes de que los ajustes recortaran lotes. Es seguro
+  // repetirlo: si ya cuadran no cambia nada.
+  try {
+    const corregidos = await recortarLotesAExistencia(db);
+    if (corregidos > 0) console.log(`Lotes alineados con la existencia: ${corregidos}.`);
+  } catch (error) {
+    console.error("No se pudieron alinear los lotes con la existencia:", error.message);
   }
 }

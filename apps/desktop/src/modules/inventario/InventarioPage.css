@@ -43,7 +43,7 @@
 
 .movement-type__options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -98,6 +98,15 @@
 
 .movement-option--exit strong {
   color: var(--danger);
+}
+
+.movement-option--count:has(input:checked) {
+  border-color: #2d63c8;
+  background: rgba(45, 99, 200, 0.08);
+}
+
+.movement-option--count strong {
+  color: #2d63c8;
 }
 
 /* --- Búsqueda de producto dentro del formulario --- */

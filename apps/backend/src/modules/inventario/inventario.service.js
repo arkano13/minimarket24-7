@@ -10,6 +10,7 @@ import {
 } from "../../lib/operacion-idempotente.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
+import { recortarLotesAExistencia } from "../../lib/lotes.js";
 
 const MOVEMENT_TYPES = {
   ENTRADA: {
@@ -23,7 +24,30 @@ const MOVEMENT_TYPES = {
     direction: -1,
     defaultReason: null,
   },
+
+  // Conteo físico: se escribe cuánto hay contado y el servidor calcula la
+  // diferencia contra la existencia de ESE momento (con el producto
+  // bloqueado), en vez de que la persona reste a mano con un número que
+  // ya pudo cambiar por las ventas.
+  CONTEO: {
+    databaseType: null,
+    direction: 0,
+    defaultReason: null,
+  },
 };
+
+function countedValue(value) {
+  const number = Number(value);
+
+  if (
+    value === undefined || value === null || value === "" ||
+    !Number.isFinite(number) || number < 0 || number > 1_000_000
+  ) {
+    throw new AppError("Escribe la cantidad contada (puede ser 0).", 400);
+  }
+
+  return new Prisma.Decimal(String(number));
+}
 
 function positiveInteger(value, field) {
   const number = Number(value);
@@ -252,7 +276,7 @@ export async function createInventoryMovement(
     "El producto",
   );
 
-  const movementType =
+  let movementType =
     MOVEMENT_TYPES[
       data.tipoMovimiento
     ];
@@ -264,10 +288,14 @@ export async function createInventoryMovement(
     );
   }
 
-  const visibleQuantity = decimalValue(
-    data.cantidad,
-    "La cantidad",
-  );
+  const isCount = data.tipoMovimiento === "CONTEO";
+
+  const visibleQuantity = isCount
+    ? countedValue(data.cantidad)
+    : decimalValue(
+        data.cantidad,
+        "La cantidad",
+      );
 
   const visibleCost =
     data.tipoMovimiento === "ENTRADA"
@@ -349,13 +377,36 @@ export async function createInventoryMovement(
           presentation.factorInventario,
         );
 
-      const internalQuantity =
-        visibleQuantity.mul(factor);
-
       const currentStock =
         new Prisma.Decimal(
           product.stockActual,
         );
+
+      let internalQuantity =
+        visibleQuantity.mul(factor);
+
+      let countReason = null;
+
+      if (isCount) {
+        const difference = internalQuantity.sub(currentStock);
+
+        if (difference.isZero()) {
+          throw new AppError(
+            `El conteo coincide con el sistema (${currentStock.div(factor).toString()}). No hay nada que ajustar.`,
+            400,
+          );
+        }
+
+        movementType = difference.greaterThan(0)
+          ? { databaseType: "AJUSTE_POSITIVO", direction: 1 }
+          : { databaseType: "AJUSTE_NEGATIVO", direction: -1 };
+
+        countReason =
+          `Conteo físico: contado ${visibleQuantity.toString()}, ` +
+          `sistema tenía ${currentStock.div(factor).toDecimalPlaces(3).toString()}.`;
+
+        internalQuantity = difference.abs();
+      }
 
       if (
         movementType.direction < 0 &&
@@ -419,6 +470,11 @@ export async function createInventoryMovement(
         },
       });
 
+      // Una salida o un conteo a la baja también saca unidades de los
+      // lotes más viejos, para que el costo de las ventas siguientes sea
+      // el de lo que realmente queda.
+      await recortarLotesAExistencia(transaction, productId);
+
       const movement =
         await transaction
           .movimientoInventario
@@ -440,8 +496,10 @@ export async function createInventoryMovement(
                 movementCost,
 
               motivo:
-                reason ??
-                movementType.defaultReason,
+                countReason
+                  ? [countReason, reason].filter(Boolean).join(" ")
+                  : reason ??
+                    movementType.defaultReason,
             },
 
             include:

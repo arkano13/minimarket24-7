@@ -1281,7 +1281,27 @@ export async function cancelSale(saleIdInput, userId) {
 
     const restoreByProduct = new Map();
 
-    for (const detail of sale.detalles) {
+    // Se devuelve exactamente lo que la venta descontó, producto por
+    // producto (los movimientos VENTA). Así un producto compuesto (ej.
+    // "Pollo mixto saco") devuelve la pierna y la pechuga que rebajó, y no
+    // existencia al "saco", que no tiene inventario propio.
+    const saleMovements = await transaction.movimientoInventario.findMany({
+      where: { ventaId: sale.id, tipo: "VENTA" },
+      select: { productoId: true, cantidad: true },
+    });
+
+    for (const movement of saleMovements) {
+      const current = restoreByProduct.get(movement.productoId);
+      const quantity = new Prisma.Decimal(movement.cantidad);
+
+      restoreByProduct.set(
+        movement.productoId,
+        current ? current.add(quantity) : quantity,
+      );
+    }
+
+    // Ventas viejas sin movimientos registrados: se usa el detalle.
+    for (const detail of saleMovements.length ? [] : sale.detalles) {
       const current = restoreByProduct.get(detail.productoId);
 
       restoreByProduct.set(

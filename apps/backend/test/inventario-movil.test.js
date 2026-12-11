@@ -5,6 +5,7 @@ const state = { products: [], movements: [], audit: [], failOn: null, operations
 const tx = {
   // Bloqueo de fila (SELECT ... FOR UPDATE): no hace nada en las pruebas.
   async $queryRaw() { return []; },
+  async $executeRaw() { return 0; },
   producto: {
     async findFirst({ where }) { return state.products.find((p) => p.id === where.id) ?? null; },
     async update({ where, data }) { const p=state.products.find((x)=>x.id===where.id);p.stockActual=data.stockActual;return p; },

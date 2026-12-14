@@ -3,12 +3,16 @@ export function createAssistantHandler({
   backendUrl = process.env.MINIMARKET_API_URL,
   secret = process.env.INFORME_INTERNO_SECRET,
   fetchImpl = fetch,
+  jidsAutorizados = null,
 }) {
   return async function handleIncoming(msg) {
     if (!msg?.message || msg.key.fromMe || msg.key.remoteJid === "status@broadcast" || msg.key.remoteJid?.endsWith("@g.us")) return;
     const remitente = msg.key.remoteJid;
     const numeroReal = msg.key.remoteJidAlt || msg.key.senderPn || remitente;
-    if (numeroReal !== authorized) {
+    if (numeroReal === authorized) {
+      // Se recuerda el ID anónimo (@lid) del jefe para cuando llegue solo.
+      if (remitente?.endsWith("@lid") && jidsAutorizados) await jidsAutorizados.agregar(remitente);
+    } else if (!(jidsAutorizados && remitente?.endsWith("@lid") && await jidsAutorizados.tiene(remitente))) {
       console.warn(`Mensaje ignorado de número no autorizado: ${numeroReal}`);
       return;
     }

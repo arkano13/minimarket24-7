@@ -14,7 +14,14 @@ test("usa la versión real y la guarda; si falla usa la última buena, nunca la 
   const ok = crearObtenerVersion({ archivo, logger: silencioso, fetchLatest: async () => ({ version: [2, 3000, 111], isLatest: true }) });
   assert.deepEqual(await ok(), [2, 3000, 111]);
 
-  const falla = crearObtenerVersion({ archivo, logger: silencioso,
+  // Antes de 6 horas no vuelve a consultar.
+  let consultas = 0;
+  const cacheada = crearObtenerVersion({ archivo, logger: silencioso, fetchLatest: async () => { consultas += 1; return { version: [9, 9, 9], isLatest: true }; } });
+  assert.deepEqual(await cacheada(), [2, 3000, 111]);
+  assert.equal(consultas, 0);
+
+  const sieteHoras = Date.now() + 7 * 60 * 60 * 1000;
+  const falla = crearObtenerVersion({ archivo, logger: silencioso, ahora: () => sieteHoras,
     fetchLatest: async () => ({ version: [2, 3000, 1035194821], isLatest: false, error: { message: "x" } }) });
   assert.deepEqual(await falla(), [2, 3000, 111]);
 

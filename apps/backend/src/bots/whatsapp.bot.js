@@ -13,6 +13,8 @@ import { createWhatsAppConnection } from "./whatsapp/connection.js";
 import { createSendQueue } from "./whatsapp/send-queue.js";
 import { createAssistantHandler } from "./whatsapp/assistant.js";
 import { createGatewayRouter } from "./whatsapp/http.routes.js";
+import { crearObtenerVersion } from "./whatsapp/version.js";
+import { crearJidsAutorizados } from "./whatsapp/jids-autorizados.js";
 
 const AUTH_DIR = process.env.WHATSAPP_SESSION_DIR || "./whatsapp-session-asistente";
 const NUMERO_AUTORIZADO = process.env.WHATSAPP_NUMERO_AUTORIZADO;
@@ -52,14 +54,12 @@ const connection = createWhatsAppConnection({
   loadAuth: () => useMultiFileAuthState(AUTH_DIR),
   makeSocket: makeWASocket,
   toQr: value => qrcode.toDataURL(value),
-  getVersion: async () => {
-    // fetchLatestBaileysVersion() y la versión por defecto de Baileys pueden
-    // ser viejas: el código se genera pero WhatsApp rechaza el vínculo al
-    // final ("No se pudo vincular el dispositivo" / 401).
-    const { version } = await fetchLatestWaWebVersion({});
-    console.log(`Usando WhatsApp Web versión ${version.join(".")}`);
-    return version;
-  },
+  // Versión real de WhatsApp Web; si no se puede leer, la última buena
+  // guardada (nunca la versión vieja que trae Baileys: da 405 y cierra la sesión).
+  getVersion: crearObtenerVersion({
+    fetchLatest: () => fetchLatestWaWebVersion({}),
+    archivo: path.join(path.dirname(path.resolve(AUTH_DIR)), "whatsapp-version.json"),
+  }),
   onLoggedOut: apartarSesionCerrada,
   socketOptions: {
     printQRInTerminal: false,
@@ -81,6 +81,11 @@ const connection = createWhatsAppConnection({
 const queue = createSendQueue({ getState: connection.getState, store: mensajesEnviados });
 const assistant = createAssistantHandler({
   authorized: NUMERO_AUTORIZADO, enviar: queue.enviar,
+  // WhatsApp a veces entrega los mensajes del jefe solo con su ID anónimo
+  // (@lid). Se recuerda ese ID la primera vez que llega junto con su número.
+  jidsAutorizados: crearJidsAutorizados({
+    archivo: path.join(path.dirname(path.resolve(AUTH_DIR)), "whatsapp-lid-autorizados.json"),
+  }),
   downloadMediaMessage, backendUrl: MINIMARKET_API_URL, secret: INFORME_INTERNO_SECRET,
 });
 const app = express();

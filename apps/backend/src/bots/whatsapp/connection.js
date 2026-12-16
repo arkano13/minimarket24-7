@@ -16,7 +16,7 @@ function conTiempoMaximo(promesa, ms) {
 }
 
 export function createWhatsAppConnection({ loadAuth, makeSocket, toQr, socketOptions = {},
-  onMessage, logger = console, reconnectOptions = {}, getVersion = null, onLoggedOut = null,
+  onMessage, logger = console, reconnectOptions = {}, getVersion = null, onLoggedOut = null, now = () => Date.now(),
   messageTimeoutMs = 3 * 60_000 }) {
   let socket = null;
   let status = 'conectando';
@@ -28,6 +28,23 @@ export function createWhatsAppConnection({ loadAuth, makeSocket, toQr, socketOpt
   let detach = () => {};
   let credentials = Promise.resolve();
   let incoming = Promise.resolve();
+  const procesados = new Set();
+  const PENDIENTE_MAX_MS = 15 * 60_000;
+
+  function esMensajeReciente(message) {
+    const segundos = Number(message?.messageTimestamp?.toNumber?.() ?? message?.messageTimestamp);
+    return Number.isFinite(segundos) && segundos > 0 && now() - segundos * 1000 <= PENDIENTE_MAX_MS;
+  }
+
+  // Un mismo mensaje puede llegar dos veces (pendiente y luego en vivo).
+  function yaProcesado(message) {
+    const id = message?.key?.id;
+    if (!id) return false;
+    if (procesados.has(id)) return true;
+    procesados.add(id);
+    if (procesados.size > 1000) procesados.delete(procesados.values().next().value);
+    return false;
+  }
   const reconnect = createReconnectController(connect, {
     ...reconnectOptions,
     onError: error => logger.error('No se pudo iniciar WhatsApp:', error.message),
@@ -111,9 +128,19 @@ export function createWhatsAppConnection({ loadAuth, makeSocket, toQr, socketOpt
       }
     };
     const onMessages = event => {
-      // Solo mensajes nuevos; no contestar nuevamente al sincronizar historial.
-      if (socket !== current || event.type !== 'notify') return;
-      for (const message of event.messages ?? []) {
+      if (socket !== current) return;
+      // Mensajes en vivo ('notify') y también los que quedaron pendientes
+      // mientras el bot se reconectaba ('append' recientes): WhatsApp
+      // entrega estos últimos así y antes se descartaban (el jefe escribía
+      // justo en una reconexión y no recibía respuesta). El historial
+      // viejo ('append' de más de 15 minutos) se sigue ignorando.
+      const recientes = event.type === 'notify'
+        ? (event.messages ?? [])
+        : event.type === 'append'
+          ? (event.messages ?? []).filter(esMensajeReciente)
+          : [];
+      for (const message of recientes) {
+        if (yaProcesado(message)) continue;
         // Con tiempo máximo: un mensaje que se queda colgado no debe
         // bloquear para siempre a los que vienen detrás.
         incoming = incoming.then(async () => {

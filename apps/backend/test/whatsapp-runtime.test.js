@@ -64,6 +64,16 @@ test('procesa todo el lote en orden e ignora sincronización histórica', async 
   await tick(); assert.deepEqual(s.messages, ['a', 'b']); await s.connection.stop();
 });
 
+test('atiende mensajes pendientes recientes tras reconectar, sin repetir ni contestar historial viejo', async () => {
+  const s = setup(); await s.connection.start();
+  const ahora = Math.floor(Date.now() / 1000);
+  const pendiente = { key: { id: 'p1' }, messageTimestamp: ahora - 60 };
+  const viejo = { key: { id: 'v1' }, messageTimestamp: ahora - 3600 };
+  s.sockets[0].ev.emit('messages.upsert', { type: 'append', messages: [viejo, pendiente] });
+  s.sockets[0].ev.emit('messages.upsert', { type: 'notify', messages: [pendiente] });
+  await tick(); assert.deepEqual(s.messages, [pendiente]); await s.connection.stop();
+});
+
 test('cola serializa envíos y guarda antes de confirmar; usa el socket actual', async () => {
   const saved = deferred(), calls = [];
   const first = { sendMessage: async () => { calls.push('first'); return { key: { id: '1' }, message: {} }; } };

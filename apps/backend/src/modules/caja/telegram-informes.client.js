@@ -5,6 +5,16 @@ import { enviarPorWhatsApp } from "./whatsapp-gateway.client.js";
 
 export const PREFIJO_TELEGRAM = "tg:";
 
+// WhatsApp se puede apagar con WHATSAPP_DESACTIVADO=1 (los informes quedan
+// solo en Telegram). Sin gateway configurado también cuenta como apagado.
+export function whatsappActivo(env = process.env) {
+  return env.WHATSAPP_DESACTIVADO !== "1" && Boolean(env.WHATSAPP_BOT_URL && env.INFORME_INTERNO_SECRET);
+}
+
+export function telegramActivo(env = process.env) {
+  return Boolean(env.TELEGRAM_BOT_TOKEN) && destinatariosTelegram(env).length > 0;
+}
+
 export function destinatariosTelegram(env = process.env) {
   return (env.TELEGRAM_INFORME_CHAT_IDS || env.TELEGRAM_CHAT_IDS || "")
     .split(",").map((id) => id.trim()).filter(Boolean)
@@ -40,8 +50,12 @@ export async function enviarPorTelegram(chatId, contenido, {
 }
 
 // Elige el canal según el destinatario.
-export async function enviarInforme(destinatario, contenido, opciones) {
-  return String(destinatario).startsWith(PREFIJO_TELEGRAM)
-    ? enviarPorTelegram(String(destinatario).slice(PREFIJO_TELEGRAM.length), contenido, opciones)
-    : enviarPorWhatsApp(destinatario, contenido, opciones);
+export async function enviarInforme(destinatario, contenido, opciones, env = process.env) {
+  if (String(destinatario).startsWith(PREFIJO_TELEGRAM)) {
+    return enviarPorTelegram(String(destinatario).slice(PREFIJO_TELEGRAM.length), contenido, opciones);
+  }
+  // Con WhatsApp apagado, los informes que ya estaban en cola para un número
+  // de WhatsApp se dan por atendidos (no se reintentan para siempre).
+  if (!whatsappActivo(env)) return { key: { id: "omitido-whatsapp-desactivado" } };
+  return enviarPorWhatsApp(destinatario, contenido, opciones);
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma.js";
 import { entregarInforme } from "./informe-entrega.js";
 import { crearDocumentoInforme } from "./informe-documento.js";
-import { destinatariosTelegram, enviarInforme } from "./telegram-informes.client.js";
+import { destinatariosTelegram, enviarInforme, telegramActivo, whatsappActivo } from "./telegram-informes.client.js";
 
 const LEASE_MS = 10 * 60_000;
 // La cola ya no consulta la base cada 2 minutos todo el día: agenda la
@@ -40,13 +40,15 @@ export async function procesarInformesPendientes({
   crearDocumento = crearDocumentoInforme,
   enviar = enviarInforme,
   destinatarios = [
-    process.env.WHATSAPP_NUMERO_AUTORIZADO,
-    ...(process.env.WHATSAPP_NUMEROS_INFORME_ADICIONALES || "").split(",").map(value => value.trim()),
-    // También por Telegram, a los chats autorizados del asistente.
+    ...(whatsappActivo() ? [
+      process.env.WHATSAPP_NUMERO_AUTORIZADO,
+      ...(process.env.WHATSAPP_NUMEROS_INFORME_ADICIONALES || "").split(",").map(value => value.trim()),
+    ] : []),
+    // Por Telegram, a los chats autorizados del asistente.
     ...destinatariosTelegram(),
   ].filter(Boolean),
 } = {}) {
-  if (enviar === enviarInforme && (!process.env.WHATSAPP_BOT_URL || !process.env.INFORME_INTERNO_SECRET)) return;
+  if (enviar === enviarInforme && !hayCanales()) return;
   const jobs = await db.informePendiente.findMany({
     where: { enviadoEn: null, proximoIntento: { lte: now() }, OR: [{ bloqueoHasta: null }, { bloqueoHasta: { lte: now() } }] },
     orderBy: { proximoIntento: "asc" }, take: 5,
@@ -78,11 +80,17 @@ export async function procesarInformesPendientes({
   }
 }
 
+function hayCanales() {
+  return whatsappActivo() || telegramActivo();
+}
+
 export function iniciarColaInformes() {
   let busy = false;
   let stopped = false;
-  if (!process.env.INFORME_INTERNO_SECRET || (!process.env.WHATSAPP_BOT_URL && (process.env.NODE_ENV === "production" || process.env.RAILWAY_ENVIRONMENT_ID))) {
-    console.warn("Informes pendientes: configura WHATSAPP_BOT_URL e INFORME_INTERNO_SECRET. Los cierres se conservarán en la cola.");
+  if (!hayCanales() && (process.env.NODE_ENV === "production" || process.env.RAILWAY_ENVIRONMENT_ID)) {
+    console.warn("Informes pendientes: no hay canal configurado (Telegram o WhatsApp). Los cierres se conservarán en la cola.");
+  } else {
+    console.log(`Informes por: ${[telegramActivo() && "Telegram", whatsappActivo() && "WhatsApp"].filter(Boolean).join(" y ") || "ningún canal"}.`);
   }
   let timer = null;
   let siguienteEn = Infinity;
@@ -105,7 +113,7 @@ export function iniciarColaInformes() {
     try {
       await procesarInformesPendientes();
       // Sin bot configurado no se envía nada: no tiene sentido revisar seguido.
-      if (process.env.WHATSAPP_BOT_URL && process.env.INFORME_INTERNO_SECRET) espera = await calcularEsperaCola();
+      if (hayCanales()) espera = await calcularEsperaCola();
     } catch (error) {
       console.error("Error procesando la cola de informes:", error.message);
       espera = 2 * 60_000;

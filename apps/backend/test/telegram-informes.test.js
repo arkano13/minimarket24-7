@@ -32,3 +32,11 @@ test("enviarInforme elige Telegram solo para destinatarios tg:", async () => {
   const r = await enviarInforme("tg:5", { text: "hola" }, { fetchImpl, token: "T" });
   assert.equal(r.key.id, "tg-5-1");
 });
+
+test("con WhatsApp apagado, los informes a números de WhatsApp se dan por atendidos sin enviar", async () => {
+  const { whatsappActivo } = await import("../src/modules/caja/telegram-informes.client.js");
+  assert.equal(whatsappActivo({ WHATSAPP_BOT_URL: "http://x", INFORME_INTERNO_SECRET: "s" }), true);
+  assert.equal(whatsappActivo({ WHATSAPP_BOT_URL: "http://x", INFORME_INTERNO_SECRET: "s", WHATSAPP_DESACTIVADO: "1" }), false);
+  const r = await enviarInforme("50499999999@s.whatsapp.net", { text: "x" }, {}, { WHATSAPP_DESACTIVADO: "1" });
+  assert.equal(r.key.id, "omitido-whatsapp-desactivado");
+});

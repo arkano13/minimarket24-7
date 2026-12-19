@@ -16,6 +16,13 @@ import { createGatewayRouter } from "./whatsapp/http.routes.js";
 import { crearObtenerVersion } from "./whatsapp/version.js";
 import { crearJidsAutorizados } from "./whatsapp/jids-autorizados.js";
 
+// Asistente de WhatsApp apagado (se usa Telegram): el proceso termina sin
+// error y, con la política de reinicio "si falla", Railway no lo levanta.
+if (process.env.WHATSAPP_DESACTIVADO === "1") {
+  console.log("Asistente de WhatsApp desactivado (WHATSAPP_DESACTIVADO=1). No se conecta.");
+  process.exit(0);
+}
+
 const AUTH_DIR = process.env.WHATSAPP_SESSION_DIR || "./whatsapp-session-asistente";
 const NUMERO_AUTORIZADO = process.env.WHATSAPP_NUMERO_AUTORIZADO;
 const INFORME_INTERNO_SECRET = process.env.INFORME_INTERNO_SECRET;

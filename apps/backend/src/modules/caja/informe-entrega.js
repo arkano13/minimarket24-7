@@ -70,7 +70,7 @@ export async function entregarInforme({
         documentos.set(tipo, tipo ? await crearPeriodico(tipo, job.fecha) : await crearDocumento(job));
       }
       const message = await enviar(numero, documentos.get(tipo));
-      if (!message?.key?.id) throw new Error("WhatsApp no confirmó el mensaje.");
+      if (!message?.key?.id) throw new Error("El canal no confirmó el mensaje.");
       const saved = await db.informeEntrega.updateMany({
         where: { turnoCajaId, destinatario, bloqueoToken: token },
         data: { enviadoEn: now(), mensajeId: message.key.id, bloqueoToken: null, bloqueoHasta: null },

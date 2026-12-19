@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma.js";
 import { entregarInforme } from "./informe-entrega.js";
 import { crearDocumentoInforme } from "./informe-documento.js";
-import { enviarPorWhatsApp } from "./whatsapp-gateway.client.js";
+import { destinatariosTelegram, enviarInforme } from "./telegram-informes.client.js";
 
 const LEASE_MS = 10 * 60_000;
 // La cola ya no consulta la base cada 2 minutos todo el día: agenda la
@@ -38,13 +38,15 @@ export async function calcularEsperaCola({ db = prisma, now = () => new Date() }
 export async function procesarInformesPendientes({
   db = prisma, now = () => new Date(),
   crearDocumento = crearDocumentoInforme,
-  enviar = enviarPorWhatsApp,
+  enviar = enviarInforme,
   destinatarios = [
     process.env.WHATSAPP_NUMERO_AUTORIZADO,
     ...(process.env.WHATSAPP_NUMEROS_INFORME_ADICIONALES || "").split(",").map(value => value.trim()),
+    // También por Telegram, a los chats autorizados del asistente.
+    ...destinatariosTelegram(),
   ].filter(Boolean),
 } = {}) {
-  if (enviar === enviarPorWhatsApp && (!process.env.WHATSAPP_BOT_URL || !process.env.INFORME_INTERNO_SECRET)) return;
+  if (enviar === enviarInforme && (!process.env.WHATSAPP_BOT_URL || !process.env.INFORME_INTERNO_SECRET)) return;
   const jobs = await db.informePendiente.findMany({
     where: { enviadoEn: null, proximoIntento: { lte: now() }, OR: [{ bloqueoHasta: null }, { bloqueoHasta: { lte: now() } }] },
     orderBy: { proximoIntento: "asc" }, take: 5,
